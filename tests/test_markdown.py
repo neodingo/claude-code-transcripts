@@ -471,3 +471,91 @@ class TestMarkdownCLI:
         assert result.exit_code == 0
         assert (output_dir / "index.md").exists()
         assert (output_dir / "myproject" / "index.md").exists()
+
+
+import re
+
+
+class TestMarkdownLinkValidation:
+    """Tests for validating links in generated markdown."""
+
+    @pytest.fixture
+    def output_dir(self):
+        """Create a temporary output directory."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            yield Path(tmpdir)
+
+    @pytest.fixture
+    def sample_session_path(self):
+        """Path to sample session fixture."""
+        return Path(__file__).parent / "sample_session.json"
+
+    def _extract_links(self, content):
+        """Extract markdown links from content."""
+        # Match [text](path) pattern
+        return re.findall(r"\[([^\]]+)\]\(([^)]+)\)", content)
+
+    def test_session_links_valid(self, sample_session_path, output_dir):
+        """Test that all links in session markdown are valid."""
+        generate_markdown(sample_session_path, output_dir)
+
+        for md_file in output_dir.glob("*.md"):
+            content = md_file.read_text()
+            links = self._extract_links(content)
+
+            for link_text, link_path in links:
+                # Skip external links
+                if link_path.startswith("http"):
+                    continue
+
+                # Resolve relative path
+                target = (md_file.parent / link_path).resolve()
+
+                # For parent directory links in single session, they won't exist
+                # but should still be valid relative paths
+                if "../" in link_path:
+                    # Just verify it's a valid relative path format
+                    assert link_path.endswith(".md") or link_path.endswith("/index.md")
+                else:
+                    # Local links should exist
+                    assert (
+                        target.exists()
+                    ), f"Broken link in {md_file.name}: {link_path}"
+
+    def test_batch_links_valid(self, tmp_path, output_dir):
+        """Test that all links in batch markdown are valid."""
+        # Create mock projects
+        projects_dir = tmp_path / "projects"
+        proj1 = projects_dir / "-home-user-projects-myproject"
+        proj1.mkdir(parents=True)
+        (proj1 / "session-001.jsonl").write_text(
+            '{"type":"summary","summary":"Test"}\n'
+            '{"type":"user","timestamp":"2025-01-01T00:00:00Z","message":{"content":"Hello"}}\n'
+            '{"type":"assistant","timestamp":"2025-01-01T00:00:01Z","message":{"content":[{"type":"text","text":"Hi"}]}}\n'
+        )
+
+        generate_batch_markdown(projects_dir, output_dir)
+
+        # Check all markdown files
+        for md_file in output_dir.rglob("*.md"):
+            content = md_file.read_text()
+            links = self._extract_links(content)
+
+            for link_text, link_path in links:
+                if link_path.startswith("http"):
+                    continue
+
+                target = (md_file.parent / link_path).resolve()
+                assert target.exists(), f"Broken link in {md_file}: {link_path}"
+
+    def test_no_absolute_paths(self, sample_session_path, output_dir):
+        """Test that no absolute file paths appear in markdown."""
+        generate_markdown(sample_session_path, output_dir)
+
+        for md_file in output_dir.glob("*.md"):
+            content = md_file.read_text()
+            # Should not have absolute paths
+            assert "/Users/" not in content
+            assert "/home/" not in content
+            assert "C:\\" not in content
+            assert "file://" not in content
