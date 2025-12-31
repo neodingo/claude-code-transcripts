@@ -274,6 +274,173 @@ def render_assistant_message_markdown(message_data: dict) -> str:
     return "\n\n".join(parts)
 
 
+def generate_markdown(json_path, output_dir, github_repo=None):
+    """Generate markdown files from a Claude Code session.
+
+    Creates:
+    - index.md: Session index with conversation list
+    - page-001.md, page-002.md, ...: Paginated conversation pages
+
+    Args:
+        json_path: Path to session JSON/JSONL file
+        output_dir: Directory for output markdown files
+        github_repo: Optional GitHub repo (owner/name) for commit links
+    """
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    # Load session file (supports both JSON and JSONL)
+    data = parse_session_file(json_path)
+    loglines = data.get("loglines", [])
+
+    # Auto-detect GitHub repo if not provided
+    if github_repo is None:
+        github_repo = detect_github_repo(loglines)
+
+    # Note: github_repo is accepted for API consistency with generate_html
+    # but not used in markdown output (no commit cards in markdown format)
+    _ = github_repo  # Suppress unused variable warning
+
+    # Group messages into conversations (same logic as HTML)
+    conversations = []
+    current_conv = None
+    for entry in loglines:
+        log_type = entry.get("type")
+        timestamp = entry.get("timestamp", "")
+        is_compact_summary = entry.get("isCompactSummary", False)
+        message_data = entry.get("message", {})
+        if not message_data:
+            continue
+
+        is_user_prompt = False
+        user_text = None
+        if log_type == "user":
+            content = message_data.get("content", "")
+            text = extract_text_from_content(content)
+            if text:
+                is_user_prompt = True
+                user_text = text
+
+        if is_user_prompt:
+            if current_conv:
+                conversations.append(current_conv)
+            current_conv = {
+                "user_text": user_text,
+                "timestamp": timestamp,
+                "messages": [(log_type, message_data, timestamp)],
+                "is_continuation": bool(is_compact_summary),
+            }
+        elif current_conv:
+            current_conv["messages"].append((log_type, message_data, timestamp))
+
+    if current_conv:
+        conversations.append(current_conv)
+
+    total_convs = len(conversations)
+    total_pages = (
+        (total_convs + PROMPTS_PER_PAGE - 1) // PROMPTS_PER_PAGE
+        if total_convs > 0
+        else 1
+    )
+
+    # Generate page files
+    for page_num in range(1, total_pages + 1):
+        start_idx = (page_num - 1) * PROMPTS_PER_PAGE
+        end_idx = min(start_idx + PROMPTS_PER_PAGE, total_convs)
+        page_convs = conversations[start_idx:end_idx]
+
+        page_lines = []
+
+        # Navigation header
+        page_lines.append("# Session")
+        nav_parts = []
+        if page_num > 1:
+            nav_parts.append(f"[< Previous](./page-{page_num-1:03d}.md)")
+        nav_parts.append("[Session Index](./index.md)")
+        if page_num < total_pages:
+            nav_parts.append(f"[Next >](./page-{page_num+1:03d}.md)")
+        page_lines.append(
+            f"> Page {page_num} of {total_pages} | {' | '.join(nav_parts)}"
+        )
+        page_lines.append("")
+        page_lines.append("---")
+        page_lines.append("")
+
+        # Render conversations
+        for conv_idx, conv in enumerate(page_convs):
+            global_idx = start_idx + conv_idx + 1
+            page_lines.append(f"## Conversation {global_idx}")
+            page_lines.append("")
+
+            for msg_idx, (log_type, message_data, timestamp) in enumerate(
+                conv["messages"]
+            ):
+                ts_display = timestamp[:19].replace("T", " ") if timestamp else ""
+
+                if log_type == "user":
+                    page_lines.append(f"**User** | {ts_display}")
+                    page_lines.append("")
+                    page_lines.append(render_user_message_markdown(message_data))
+                elif log_type == "assistant":
+                    page_lines.append(f"**Assistant** | {ts_display}")
+                    page_lines.append("")
+                    page_lines.append(render_assistant_message_markdown(message_data))
+
+                page_lines.append("")
+                page_lines.append("---")
+                page_lines.append("")
+
+        # Navigation footer
+        page_lines.append("")
+        footer_parts = []
+        if page_num > 1:
+            footer_parts.append(f"[< Previous](./page-{page_num-1:03d}.md)")
+        footer_parts.append("[Session Index](./index.md)")
+        footer_parts.append("[Project Index](../index.md)")
+        footer_parts.append("[Archive Index](../../index.md)")
+        if page_num < total_pages:
+            footer_parts.append(f"[Next >](./page-{page_num+1:03d}.md)")
+        page_lines.append(f"> {' | '.join(footer_parts)}")
+
+        page_path = output_dir / f"page-{page_num:03d}.md"
+        page_path.write_text("\n".join(page_lines), encoding="utf-8")
+
+    # Generate session index
+    index_lines = []
+    index_lines.append("# Session Index")
+    index_lines.append("")
+    index_lines.append(
+        "[< Project Index](../index.md) | [Archive Index](../../index.md)"
+    )
+    index_lines.append("")
+    index_lines.append("## Conversations")
+    index_lines.append("")
+
+    for page_num in range(1, total_pages + 1):
+        start_idx = (page_num - 1) * PROMPTS_PER_PAGE
+        end_idx = min(start_idx + PROMPTS_PER_PAGE, total_convs)
+        page_convs = conversations[start_idx:end_idx]
+
+        previews = []
+        for conv in page_convs:
+            if not conv.get("is_continuation"):
+                preview = conv["user_text"][:50]
+                if len(conv["user_text"]) > 50:
+                    preview += "..."
+                previews.append(f'"{preview}"')
+
+        preview_str = ", ".join(previews[:3])
+        if len(previews) > 3:
+            preview_str += f", +{len(previews) - 3} more"
+
+        index_lines.append(
+            f"- [Page {page_num}](./page-{page_num:03d}.md): {preview_str}"
+        )
+
+    index_path = output_dir / "index.md"
+    index_path.write_text("\n".join(index_lines), encoding="utf-8")
+
+
 def extract_text_from_content(content):
     """Extract plain text from message content.
 

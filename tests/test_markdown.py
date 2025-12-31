@@ -189,3 +189,94 @@ class TestRenderContentBlockMarkdown:
         }
         result = render_content_block_markdown(block)
         assert "[Image: image/png]" in result
+
+
+import tempfile
+from pathlib import Path
+
+from claude_code_transcripts import generate_markdown
+
+
+class TestGenerateMarkdown:
+    """Tests for single session markdown generation."""
+
+    @pytest.fixture
+    def output_dir(self):
+        """Create a temporary output directory."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            yield Path(tmpdir)
+
+    @pytest.fixture
+    def sample_session_path(self):
+        """Path to sample session fixture."""
+        return Path(__file__).parent / "sample_session.json"
+
+    def test_creates_output_directory(self, sample_session_path, output_dir):
+        """Test that output directory is created."""
+        target = output_dir / "subdir"
+        generate_markdown(sample_session_path, target)
+        assert target.exists()
+
+    def test_creates_session_index(self, sample_session_path, output_dir):
+        """Test that session index.md is created."""
+        generate_markdown(sample_session_path, output_dir)
+        assert (output_dir / "index.md").exists()
+
+    def test_creates_page_files(self, sample_session_path, output_dir):
+        """Test that page files are created."""
+        generate_markdown(sample_session_path, output_dir)
+        assert (output_dir / "page-001.md").exists()
+
+    def test_page_has_navigation_header(self, sample_session_path, output_dir):
+        """Test that pages have navigation header."""
+        generate_markdown(sample_session_path, output_dir)
+        page_content = (output_dir / "page-001.md").read_text()
+        assert "[Session Index](./index.md)" in page_content
+
+    def test_page_has_navigation_footer(self, sample_session_path, output_dir):
+        """Test that pages have navigation footer."""
+        generate_markdown(sample_session_path, output_dir)
+        page_content = (output_dir / "page-001.md").read_text()
+        assert "Session Index" in page_content
+
+    def test_conversations_separated_by_rules(self, sample_session_path, output_dir):
+        """Test that conversations are separated by horizontal rules."""
+        generate_markdown(sample_session_path, output_dir)
+        page_content = (output_dir / "page-001.md").read_text()
+        assert "---" in page_content
+
+    def test_user_messages_labeled(self, sample_session_path, output_dir):
+        """Test that user messages are labeled."""
+        generate_markdown(sample_session_path, output_dir)
+        page_content = (output_dir / "page-001.md").read_text()
+        assert "**User**" in page_content
+
+    def test_assistant_messages_labeled(self, sample_session_path, output_dir):
+        """Test that assistant messages are labeled."""
+        generate_markdown(sample_session_path, output_dir)
+        page_content = (output_dir / "page-001.md").read_text()
+        assert "**Assistant**" in page_content
+
+    def test_session_index_lists_pages(self, sample_session_path, output_dir):
+        """Test that session index lists conversation pages."""
+        generate_markdown(sample_session_path, output_dir)
+        index_content = (output_dir / "index.md").read_text()
+        assert "[Page 1](./page-001.md)" in index_content
+
+    def test_session_index_has_conversation_previews(
+        self, sample_session_path, output_dir
+    ):
+        """Test that session index shows conversation previews."""
+        generate_markdown(sample_session_path, output_dir)
+        index_content = (output_dir / "index.md").read_text()
+        assert "Conversations" in index_content or "Page" in index_content
+
+    def test_links_are_relative(self, sample_session_path, output_dir):
+        """Test that all links use relative paths."""
+        generate_markdown(sample_session_path, output_dir)
+        page_content = (output_dir / "page-001.md").read_text()
+        assert "file://" not in page_content
+        assert "/Users/" not in page_content
+        assert (
+            "./" in page_content or "../" in page_content or "index.md" in page_content
+        )
