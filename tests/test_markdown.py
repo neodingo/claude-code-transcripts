@@ -1,8 +1,22 @@
 """Tests for markdown export functionality."""
 
 import pytest
+from syrupy.extensions.single_file import SingleFileSnapshotExtension, WriteMode
 
 from claude_code_transcripts import strip_ansi_codes
+
+
+class MarkdownSnapshotExtension(SingleFileSnapshotExtension):
+    """Snapshot extension that saves markdown files."""
+
+    _write_mode = WriteMode.TEXT
+    file_extension = "md"
+
+
+@pytest.fixture
+def snapshot_md(snapshot):
+    """Fixture for markdown file snapshots."""
+    return snapshot.use_extension(MarkdownSnapshotExtension)
 
 
 class TestStripAnsiCodes:
@@ -121,24 +135,21 @@ class TestRenderAssistantMessageMarkdown:
 class TestRenderToolUseMarkdown:
     """Tests for tool use markdown rendering."""
 
-    def test_bash_tool(self):
+    def test_bash_tool(self, snapshot_md):
         """Test Bash tool rendering."""
         result = render_tool_use_markdown(
             "Bash", {"command": "ls -la", "description": "List files"}
         )
-        assert "**Bash:**" in result
-        assert "ls -la" in result
+        assert result == snapshot_md
 
-    def test_write_tool(self):
+    def test_write_tool(self, snapshot_md):
         """Test Write tool rendering."""
         result = render_tool_use_markdown(
             "Write", {"file_path": "/path/to/file.py", "content": "print('hello')"}
         )
-        assert "**Write:**" in result
-        assert "file.py" in result
-        assert "print('hello')" in result
+        assert result == snapshot_md
 
-    def test_edit_tool(self):
+    def test_edit_tool(self, snapshot_md):
         """Test Edit tool rendering."""
         result = render_tool_use_markdown(
             "Edit",
@@ -148,14 +159,12 @@ class TestRenderToolUseMarkdown:
                 "new_string": "new code",
             },
         )
-        assert "**Edit:**" in result
-        assert "old code" in result
-        assert "new code" in result
+        assert result == snapshot_md
 
-    def test_generic_tool(self):
+    def test_generic_tool(self, snapshot_md):
         """Test generic tool rendering."""
         result = render_tool_use_markdown("CustomTool", {"param": "value"})
-        assert "**CustomTool:**" in result
+        assert result == snapshot_md
 
 
 class TestRenderContentBlockMarkdown:
@@ -210,6 +219,24 @@ class TestGenerateMarkdown:
     def sample_session_path(self):
         """Path to sample session fixture."""
         return Path(__file__).parent / "sample_session.json"
+
+    def test_generates_index_md(self, sample_session_path, output_dir, snapshot_md):
+        """Test index.md generation matches snapshot."""
+        generate_markdown(sample_session_path, output_dir)
+        index_md = (output_dir / "index.md").read_text(encoding="utf-8")
+        assert index_md == snapshot_md
+
+    def test_generates_page_001_md(self, sample_session_path, output_dir, snapshot_md):
+        """Test page-001.md generation matches snapshot."""
+        generate_markdown(sample_session_path, output_dir)
+        page_md = (output_dir / "page-001.md").read_text(encoding="utf-8")
+        assert page_md == snapshot_md
+
+    def test_generates_page_002_md(self, sample_session_path, output_dir, snapshot_md):
+        """Test page-002.md generation matches snapshot."""
+        generate_markdown(sample_session_path, output_dir)
+        page_md = (output_dir / "page-002.md").read_text(encoding="utf-8")
+        assert page_md == snapshot_md
 
     def test_creates_output_directory(self, sample_session_path, output_dir):
         """Test that output directory is created."""

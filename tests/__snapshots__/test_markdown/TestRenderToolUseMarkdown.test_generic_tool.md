@@ -1,0 +1,6 @@
+**CustomTool:**
+```json
+{
+  "param": "value"
+}
+```
