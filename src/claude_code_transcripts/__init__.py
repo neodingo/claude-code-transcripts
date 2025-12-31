@@ -94,6 +94,186 @@ def strip_ansi_codes(text: str) -> str:
     return "\n".join(processed_lines)
 
 
+def render_tool_use_markdown(tool_name: str, tool_input: dict) -> str:
+    """Render a tool use block as markdown.
+
+    Args:
+        tool_name: Name of the tool (Bash, Write, Edit, etc.)
+        tool_input: Tool input parameters
+
+    Returns:
+        Markdown formatted string
+    """
+    lines = []
+
+    if tool_name == "Bash":
+        command = tool_input.get("command", "")
+        description = tool_input.get("description", "")
+        if description:
+            lines.append(f"**Bash:** {description}")
+        else:
+            lines.append(
+                f"**Bash:** `{command[:50]}{'...' if len(command) > 50 else ''}`"
+            )
+        lines.append("```bash")
+        lines.append(command)
+        lines.append("```")
+
+    elif tool_name == "Write":
+        file_path = tool_input.get("file_path", "")
+        content = tool_input.get("content", "")
+        if file_path:
+            p = Path(file_path)
+            filename, ext = p.name, p.suffix.lstrip(".")
+        else:
+            filename, ext = "file", ""
+        lines.append(f"**Write:** `{filename}`")
+        lines.append(f"```{ext}")
+        lines.append(content)
+        lines.append("```")
+
+    elif tool_name == "Edit":
+        file_path = tool_input.get("file_path", "")
+        old_string = tool_input.get("old_string", "")
+        new_string = tool_input.get("new_string", "")
+        if file_path:
+            p = Path(file_path)
+            filename, ext = p.name, p.suffix.lstrip(".")
+        else:
+            filename, ext = "file", ""
+        lines.append(f"**Edit:** `{filename}`")
+        lines.append("")
+        lines.append("*Remove:*")
+        lines.append(f"```{ext}")
+        lines.append(old_string)
+        lines.append("```")
+        lines.append("")
+        lines.append("*Add:*")
+        lines.append(f"```{ext}")
+        lines.append(new_string)
+        lines.append("```")
+
+    elif tool_name == "TodoWrite":
+        todos = tool_input.get("todos", [])
+        lines.append("**Tasks:**")
+        for todo in todos:
+            status = todo.get("status", "pending")
+            content = todo.get("content", "")
+            if status == "completed":
+                lines.append(f"- [x] {content}")
+            elif status == "in_progress":
+                lines.append(f"- [~] {content}")
+            else:
+                lines.append(f"- [ ] {content}")
+
+    else:
+        # Generic tool
+        lines.append(f"**{tool_name}:**")
+        lines.append("```json")
+        lines.append(json.dumps(tool_input, indent=2))
+        lines.append("```")
+
+    return "\n".join(lines)
+
+
+def render_content_block_markdown(block: dict) -> str:
+    """Render a content block as markdown.
+
+    Args:
+        block: Content block dict with 'type' key
+
+    Returns:
+        Markdown formatted string
+    """
+    if not isinstance(block, dict):
+        return str(block)
+
+    block_type = block.get("type", "")
+
+    if block_type == "text":
+        return block.get("text", "")
+
+    elif block_type == "thinking":
+        thinking = block.get("thinking", "")
+        lines = thinking.splitlines()
+        quoted = "\n".join(f"> {line}" for line in lines)
+        return f"> **Thinking:**\n{quoted}"
+
+    elif block_type == "image":
+        source = block.get("source", {})
+        media_type = source.get("media_type", "image")
+        return f"[Image: {media_type}]"
+
+    elif block_type == "tool_use":
+        tool_name = block.get("name", "Unknown")
+        tool_input = block.get("input", {})
+        return render_tool_use_markdown(tool_name, tool_input)
+
+    elif block_type == "tool_result":
+        content = block.get("content", "")
+        is_error = block.get("is_error", False)
+        if isinstance(content, str):
+            content = strip_ansi_codes(content)
+        else:
+            content = json.dumps(content, indent=2)
+        prefix = "**Error:**\n" if is_error else ""
+        return f"{prefix}```\n{content}\n```"
+
+    else:
+        return json.dumps(block, indent=2)
+
+
+def render_user_message_markdown(message_data: dict) -> str:
+    """Render a user message as markdown.
+
+    Args:
+        message_data: Message data dict with 'content' key
+
+    Returns:
+        Markdown formatted string
+    """
+    content = message_data.get("content", "")
+
+    if isinstance(content, str):
+        return content
+    elif isinstance(content, list):
+        parts = []
+        for block in content:
+            if isinstance(block, dict):
+                if block.get("type") == "text":
+                    parts.append(block.get("text", ""))
+                else:
+                    parts.append(render_content_block_markdown(block))
+            else:
+                parts.append(str(block))
+        return "\n\n".join(parts)
+
+    return str(content)
+
+
+def render_assistant_message_markdown(message_data: dict) -> str:
+    """Render an assistant message as markdown.
+
+    Args:
+        message_data: Message data dict with 'content' key
+
+    Returns:
+        Markdown formatted string
+    """
+    content = message_data.get("content", [])
+
+    if not isinstance(content, list):
+        return str(content)
+
+    parts = []
+    for block in content:
+        rendered = render_content_block_markdown(block)
+        if rendered:
+            parts.append(rendered)
+
+    return "\n\n".join(parts)
+
+
 def extract_text_from_content(content):
     """Extract plain text from message content.
 

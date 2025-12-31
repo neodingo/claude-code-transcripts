@@ -73,3 +73,119 @@ class TestStripAnsiCodes:
         assert "Done" in result
         assert "line1" in result
         assert "line3" in result
+
+
+from claude_code_transcripts import (
+    render_user_message_markdown,
+    render_assistant_message_markdown,
+    render_tool_use_markdown,
+    render_content_block_markdown,
+)
+
+
+class TestRenderUserMessageMarkdown:
+    """Tests for user message markdown rendering."""
+
+    def test_simple_text(self):
+        """Test rendering simple text message."""
+        message_data = {"content": "Hello, how are you?"}
+        result = render_user_message_markdown(message_data)
+        assert "Hello, how are you?" in result
+
+    def test_array_content(self):
+        """Test rendering array content format."""
+        message_data = {"content": [{"type": "text", "text": "Array format message"}]}
+        result = render_user_message_markdown(message_data)
+        assert "Array format message" in result
+
+
+class TestRenderAssistantMessageMarkdown:
+    """Tests for assistant message markdown rendering."""
+
+    def test_simple_text_block(self):
+        """Test rendering text block."""
+        message_data = {"content": [{"type": "text", "text": "Here is my response."}]}
+        result = render_assistant_message_markdown(message_data)
+        assert "Here is my response." in result
+
+    def test_thinking_block(self):
+        """Test rendering thinking block."""
+        message_data = {
+            "content": [{"type": "thinking", "thinking": "Let me think..."}]
+        }
+        result = render_assistant_message_markdown(message_data)
+        assert "Thinking" in result
+        assert "Let me think..." in result
+
+
+class TestRenderToolUseMarkdown:
+    """Tests for tool use markdown rendering."""
+
+    def test_bash_tool(self):
+        """Test Bash tool rendering."""
+        result = render_tool_use_markdown(
+            "Bash", {"command": "ls -la", "description": "List files"}
+        )
+        assert "**Bash:**" in result
+        assert "ls -la" in result
+
+    def test_write_tool(self):
+        """Test Write tool rendering."""
+        result = render_tool_use_markdown(
+            "Write", {"file_path": "/path/to/file.py", "content": "print('hello')"}
+        )
+        assert "**Write:**" in result
+        assert "file.py" in result
+        assert "print('hello')" in result
+
+    def test_edit_tool(self):
+        """Test Edit tool rendering."""
+        result = render_tool_use_markdown(
+            "Edit",
+            {
+                "file_path": "/path/to/file.py",
+                "old_string": "old code",
+                "new_string": "new code",
+            },
+        )
+        assert "**Edit:**" in result
+        assert "old code" in result
+        assert "new code" in result
+
+    def test_generic_tool(self):
+        """Test generic tool rendering."""
+        result = render_tool_use_markdown("CustomTool", {"param": "value"})
+        assert "**CustomTool:**" in result
+
+
+class TestRenderContentBlockMarkdown:
+    """Tests for content block markdown rendering."""
+
+    def test_text_block(self):
+        """Test text block rendering."""
+        block = {"type": "text", "text": "Some **markdown** text"}
+        result = render_content_block_markdown(block)
+        assert "Some **markdown** text" in result
+
+    def test_tool_result_block(self):
+        """Test tool result block rendering."""
+        block = {"type": "tool_result", "content": "Command output here"}
+        result = render_content_block_markdown(block)
+        assert "Command output here" in result
+        assert "```" in result  # Should be in code block
+
+    def test_tool_result_with_ansi(self):
+        """Test tool result strips ANSI codes."""
+        block = {"type": "tool_result", "content": "\x1b[32mgreen\x1b[0m text"}
+        result = render_content_block_markdown(block)
+        assert "green text" in result
+        assert "\x1b" not in result
+
+    def test_image_block(self):
+        """Test image block renders placeholder."""
+        block = {
+            "type": "image",
+            "source": {"media_type": "image/png", "data": "base64data"},
+        }
+        result = render_content_block_markdown(block)
+        assert "[Image: image/png]" in result
