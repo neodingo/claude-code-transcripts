@@ -393,3 +393,81 @@ class TestGenerateBatchMarkdown:
         stats = generate_batch_markdown(empty_dir, output_dir)
         assert stats["total_projects"] == 0
         assert stats["total_sessions"] == 0
+
+
+from click.testing import CliRunner
+
+from claude_code_transcripts import cli
+
+
+class TestMarkdownCLI:
+    """Tests for markdown CLI options."""
+
+    @pytest.fixture
+    def sample_session_path(self):
+        """Path to sample session fixture."""
+        return Path(__file__).parent / "sample_session.json"
+
+    def test_json_format_markdown(self, sample_session_path, tmp_path):
+        """Test json command with --format markdown."""
+        runner = CliRunner()
+        result = runner.invoke(
+            cli,
+            [
+                "json",
+                str(sample_session_path),
+                "-o",
+                str(tmp_path),
+                "--format",
+                "markdown",
+            ],
+        )
+        assert result.exit_code == 0
+        assert (tmp_path / "index.md").exists()
+        assert (tmp_path / "page-001.md").exists()
+        assert not (tmp_path / "index.html").exists()
+
+    def test_json_format_html_default(self, sample_session_path, tmp_path):
+        """Test json command defaults to HTML format."""
+        runner = CliRunner()
+        result = runner.invoke(
+            cli,
+            ["json", str(sample_session_path), "-o", str(tmp_path)],
+        )
+        assert result.exit_code == 0
+        assert (tmp_path / "index.html").exists()
+        assert not (tmp_path / "index.md").exists()
+
+    def test_all_format_markdown(self, tmp_path):
+        """Test all command with --format markdown."""
+        # Create mock projects structure
+        # Directory name format: -home-user-projects-myproject -> displays as "myproject"
+        projects_dir = (
+            tmp_path / ".claude" / "projects" / "-home-user-projects-myproject"
+        )
+        projects_dir.mkdir(parents=True)
+        (projects_dir / "session.jsonl").write_text(
+            '{"type":"summary","summary":"Test"}\n'
+            '{"type":"user","timestamp":"2025-01-01T00:00:00Z","message":{"content":"Hello"}}\n'
+            '{"type":"assistant","timestamp":"2025-01-01T00:00:01Z","message":{"content":[{"type":"text","text":"Hi"}]}}\n'
+        )
+
+        output_dir = tmp_path / "output"
+
+        runner = CliRunner()
+        result = runner.invoke(
+            cli,
+            [
+                "all",
+                "-s",
+                str(tmp_path / ".claude" / "projects"),
+                "-o",
+                str(output_dir),
+                "--format",
+                "markdown",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert (output_dir / "index.md").exists()
+        assert (output_dir / "myproject" / "index.md").exists()

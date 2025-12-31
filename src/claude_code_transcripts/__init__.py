@@ -2027,6 +2027,13 @@ def fetch_url_to_tempfile(url):
     help="Auto-name output subdirectory based on filename (uses -o as parent, or current dir).",
 )
 @click.option(
+    "--format",
+    "output_format",
+    type=click.Choice(["html", "markdown"]),
+    default="html",
+    help="Output format: html (default) or markdown.",
+)
+@click.option(
     "--repo",
     help="GitHub repo (owner/name) for commit links. Auto-detected from git push output if not specified.",
 )
@@ -2047,8 +2054,17 @@ def fetch_url_to_tempfile(url):
     is_flag=True,
     help="Open the generated index.html in your default browser (default if no -o specified).",
 )
-def json_cmd(json_file, output, output_auto, repo, gist, include_json, open_browser):
-    """Convert a Claude Code session JSON/JSONL file or URL to HTML."""
+def json_cmd(
+    json_file,
+    output,
+    output_auto,
+    output_format,
+    repo,
+    gist,
+    include_json,
+    open_browser,
+):
+    """Convert a Claude Code session JSON/JSONL file or URL to HTML or Markdown."""
     # Handle URL input
     if is_url(json_file):
         click.echo(f"Fetching {json_file}...")
@@ -2077,7 +2093,14 @@ def json_cmd(json_file, output, output_auto, repo, gist, include_json, open_brow
         )
 
     output = Path(output)
-    generate_html(json_file_path, output, github_repo=repo)
+
+    # Generate output based on format
+    if output_format == "markdown":
+        generate_markdown(json_file_path, output, github_repo=repo)
+        index_file = "index.md"
+    else:
+        generate_html(json_file_path, output, github_repo=repo)
+        index_file = "index.html"
 
     # Show output directory
     click.echo(f"Output: {output.resolve()}")
@@ -2095,12 +2118,12 @@ def json_cmd(json_file, output, output_auto, repo, gist, include_json, open_brow
         inject_gist_preview_js(output)
         click.echo("Creating GitHub gist...")
         gist_id, gist_url = create_gist(output)
-        preview_url = f"https://gistpreview.github.io/?{gist_id}/index.html"
+        preview_url = f"https://gistpreview.github.io/?{gist_id}/{index_file}"
         click.echo(f"Gist: {gist_url}")
         click.echo(f"Preview: {preview_url}")
 
     if open_browser or auto_open:
-        index_url = (output / "index.html").resolve().as_uri()
+        index_url = (output / index_file).resolve().as_uri()
         webbrowser.open(index_url)
 
 
@@ -2482,6 +2505,13 @@ def web_cmd(
     help="Output directory for the archive (default: ./claude-archive).",
 )
 @click.option(
+    "--format",
+    "output_format",
+    type=click.Choice(["html", "markdown"]),
+    default="html",
+    help="Output format: html (default) or markdown.",
+)
+@click.option(
     "--include-agents",
     is_flag=True,
     help="Include agent-* session files (excluded by default).",
@@ -2503,8 +2533,10 @@ def web_cmd(
     is_flag=True,
     help="Suppress all output except errors.",
 )
-def all_cmd(source, output, include_agents, dry_run, open_browser, quiet):
-    """Convert all local Claude Code sessions to a browsable HTML archive.
+def all_cmd(
+    source, output, output_format, include_agents, dry_run, open_browser, quiet
+):
+    """Convert all local Claude Code sessions to a browsable HTML or Markdown archive.
 
     Creates a directory structure with:
     - Master index listing all projects
@@ -2564,12 +2596,22 @@ def all_cmd(source, output, include_agents, dry_run, open_browser, quiet):
             click.echo(f"  Processed {current}/{total} sessions...")
 
     # Generate the archive using the library function
-    stats = generate_batch_html(
-        source,
-        output,
-        include_agents=include_agents,
-        progress_callback=on_progress,
-    )
+    if output_format == "markdown":
+        stats = generate_batch_markdown(
+            source,
+            output,
+            include_agents=include_agents,
+            progress_callback=on_progress if not quiet else None,
+        )
+        index_file = "index.md"
+    else:
+        stats = generate_batch_html(
+            source,
+            output,
+            include_agents=include_agents,
+            progress_callback=on_progress,
+        )
+        index_file = "index.html"
 
     # Report any failures
     if stats["failed_sessions"]:
@@ -2587,7 +2629,7 @@ def all_cmd(source, output, include_agents, dry_run, open_browser, quiet):
         click.echo(f"Output: {output.resolve()}")
 
     if open_browser:
-        index_url = (output / "index.html").resolve().as_uri()
+        index_url = (output / index_file).resolve().as_uri()
         webbrowser.open(index_url)
 
 
