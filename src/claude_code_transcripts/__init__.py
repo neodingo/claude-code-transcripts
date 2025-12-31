@@ -48,6 +48,51 @@ LONG_TEXT_THRESHOLD = (
     300  # Characters - text blocks longer than this are shown in index
 )
 
+# Regex patterns for ANSI escape sequences
+_ANSI_CSI_PATTERN = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")  # CSI sequences
+_ANSI_OSC_PATTERN = re.compile(r"\x1b\][^\x07]*\x07")  # OSC sequences
+_BELL_PATTERN = re.compile(r"\x07")  # Bell character
+
+
+def strip_ansi_codes(text: str) -> str:
+    """Remove ANSI escape sequences and terminal control codes.
+
+    Handles:
+    - CSI sequences (colors, cursor movement): \\x1b[...m
+    - OSC sequences (window titles): \\x1b]...\\x07
+    - Bell character: \\x07
+    - Carriage return overwrites (progress bars)
+
+    Preserves:
+    - Newlines and basic whitespace
+    - Unicode characters
+    """
+    if not text:
+        return text
+
+    # Strip CSI sequences (colors, cursor movement, etc.)
+    text = _ANSI_CSI_PATTERN.sub("", text)
+
+    # Strip OSC sequences (window titles, etc.)
+    text = _ANSI_OSC_PATTERN.sub("", text)
+
+    # Strip bell characters
+    text = _BELL_PATTERN.sub("", text)
+
+    # Handle carriage return overwrites (like progress bars)
+    # Process line by line to handle \r correctly
+    lines = text.split("\n")
+    processed_lines = []
+    for line in lines:
+        if "\r" in line:
+            # Take the last segment after \r (the "overwriting" content)
+            parts = line.split("\r")
+            # Get the last non-empty part, strip trailing spaces
+            line = parts[-1].rstrip() if parts[-1].strip() else parts[-1]
+        processed_lines.append(line)
+
+    return "\n".join(processed_lines)
+
 
 def extract_text_from_content(content):
     """Extract plain text from message content.
