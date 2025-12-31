@@ -840,6 +840,135 @@ def _generate_master_index(projects, output_dir):
     output_path.write_text(html_content, encoding="utf-8")
 
 
+def generate_batch_markdown(
+    source_folder, output_dir, include_agents=False, progress_callback=None
+):
+    """Generate markdown archive for all sessions in a Claude projects folder.
+
+    Creates:
+    - Master index.md listing all projects
+    - Per-project directories with index.md listing sessions
+    - Per-session directories with markdown transcript pages
+
+    Args:
+        source_folder: Path to the Claude projects folder
+        output_dir: Path for output archive
+        include_agents: Whether to include agent-* session files
+        progress_callback: Optional callback(project_name, session_name, current, total)
+
+    Returns:
+        Statistics dict with total_projects, total_sessions, failed_sessions, output_dir.
+    """
+    source_folder = Path(source_folder)
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    # Find all sessions (reuse existing function)
+    projects = find_all_sessions(source_folder, include_agents=include_agents)
+
+    # Calculate total for progress tracking
+    total_session_count = sum(len(p["sessions"]) for p in projects)
+    processed_count = 0
+    successful_sessions = 0
+    failed_sessions = []
+
+    # Process each project
+    for project in projects:
+        project_dir = output_dir / project["name"]
+        project_dir.mkdir(exist_ok=True)
+
+        # Process each session
+        for session in project["sessions"]:
+            session_name = session["path"].stem
+            session_dir = project_dir / session_name
+
+            try:
+                generate_markdown(session["path"], session_dir)
+                successful_sessions += 1
+            except Exception as e:
+                failed_sessions.append(
+                    {
+                        "project": project["name"],
+                        "session": session_name,
+                        "error": str(e),
+                    }
+                )
+
+            processed_count += 1
+            if progress_callback:
+                progress_callback(
+                    project["name"], session_name, processed_count, total_session_count
+                )
+
+        # Generate project index
+        _generate_project_index_markdown(project, project_dir)
+
+    # Generate master index
+    _generate_master_index_markdown(projects, output_dir)
+
+    return {
+        "total_projects": len(projects),
+        "total_sessions": successful_sessions,
+        "failed_sessions": failed_sessions,
+        "output_dir": output_dir,
+    }
+
+
+def _generate_project_index_markdown(project, output_dir):
+    """Generate index.md for a single project."""
+    lines = []
+    lines.append(f"# Project: {project['name']}")
+    lines.append("")
+    lines.append("[< Archive Index](../index.md)")
+    lines.append("")
+    lines.append("## Sessions")
+    lines.append("")
+
+    for session in project["sessions"]:
+        mod_time = datetime.fromtimestamp(session["mtime"])
+        date_str = mod_time.strftime("%Y-%m-%d %H:%M")
+        summary = session["summary"]
+        if len(summary) > 60:
+            summary = summary[:57] + "..."
+        session_name = session["path"].stem
+        lines.append(f'- [{date_str}](./{session_name}/index.md) - "{summary}"')
+
+    output_path = output_dir / "index.md"
+    output_path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def _generate_master_index_markdown(projects, output_dir):
+    """Generate master index.md listing all projects."""
+    lines = []
+    lines.append("# Claude Code Archive")
+    lines.append("")
+    lines.append(f"Generated: {datetime.now().strftime('%Y-%m-%d')}")
+    lines.append("")
+    lines.append("## Projects")
+    lines.append("")
+
+    total_sessions = 0
+    for project in projects:
+        session_count = len(project["sessions"])
+        total_sessions += session_count
+
+        if project["sessions"]:
+            most_recent = datetime.fromtimestamp(project["sessions"][0]["mtime"])
+            recent_date = most_recent.strftime("%Y-%m-%d")
+        else:
+            recent_date = "N/A"
+
+        lines.append(
+            f'- [{project["name"]}](./{project["name"]}/index.md) - {session_count} sessions, last active {recent_date}'
+        )
+
+    lines.append("")
+    lines.append(f"*{len(projects)} projects, {total_sessions} sessions total*")
+
+    output_path = output_dir / "index.md"
+    output_path.write_text("\n".join(lines), encoding="utf-8")
+
+
 def parse_session_file(filepath):
     """Parse a session file and return normalized data.
 

@@ -280,3 +280,116 @@ class TestGenerateMarkdown:
         assert (
             "./" in page_content or "../" in page_content or "index.md" in page_content
         )
+
+
+from claude_code_transcripts import generate_batch_markdown
+
+
+class TestGenerateBatchMarkdown:
+    """Tests for batch markdown archive generation."""
+
+    @pytest.fixture
+    def output_dir(self):
+        """Create a temporary output directory."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            yield Path(tmpdir)
+
+    @pytest.fixture
+    def mock_projects_dir(self, tmp_path):
+        """Create a mock Claude projects directory structure."""
+        projects_dir = tmp_path / "projects"
+
+        # Project 1 with 2 sessions
+        # Use -home-user-projects-myproject so get_project_display_name returns "myproject"
+        proj1 = projects_dir / "-home-user-projects-myproject"
+        proj1.mkdir(parents=True)
+        (proj1 / "session-001.jsonl").write_text(
+            '{"type":"summary","summary":"First session"}\n'
+            '{"type":"user","timestamp":"2025-01-01T10:00:00Z","message":{"content":"Hello project 1"}}\n'
+            '{"type":"assistant","timestamp":"2025-01-01T10:00:01Z","message":{"content":[{"type":"text","text":"Hi there!"}]}}\n'
+        )
+        (proj1 / "session-002.jsonl").write_text(
+            '{"type":"summary","summary":"Second session"}\n'
+            '{"type":"user","timestamp":"2025-01-02T10:00:00Z","message":{"content":"Another prompt"}}\n'
+            '{"type":"assistant","timestamp":"2025-01-02T10:00:01Z","message":{"content":[{"type":"text","text":"Response"}]}}\n'
+        )
+
+        # Project 2 with 1 session
+        # Use -home-user-projects-otherproject so get_project_display_name returns "otherproject"
+        proj2 = projects_dir / "-home-user-projects-otherproject"
+        proj2.mkdir(parents=True)
+        (proj2 / "session-003.jsonl").write_text(
+            '{"type":"summary","summary":"Other project session"}\n'
+            '{"type":"user","timestamp":"2025-01-03T10:00:00Z","message":{"content":"Other project prompt"}}\n'
+            '{"type":"assistant","timestamp":"2025-01-03T10:00:01Z","message":{"content":[{"type":"text","text":"Other response"}]}}\n'
+        )
+
+        return projects_dir
+
+    def test_creates_master_index(self, mock_projects_dir, output_dir):
+        """Test that master index.md is created."""
+        generate_batch_markdown(mock_projects_dir, output_dir)
+        assert (output_dir / "index.md").exists()
+
+    def test_creates_project_directories(self, mock_projects_dir, output_dir):
+        """Test that project directories are created."""
+        generate_batch_markdown(mock_projects_dir, output_dir)
+        assert (output_dir / "myproject").exists()
+        assert (output_dir / "otherproject").exists()
+
+    def test_creates_project_indexes(self, mock_projects_dir, output_dir):
+        """Test that project index.md files are created."""
+        generate_batch_markdown(mock_projects_dir, output_dir)
+        assert (output_dir / "myproject" / "index.md").exists()
+        assert (output_dir / "otherproject" / "index.md").exists()
+
+    def test_creates_session_directories(self, mock_projects_dir, output_dir):
+        """Test that session directories are created."""
+        generate_batch_markdown(mock_projects_dir, output_dir)
+        assert (output_dir / "myproject" / "session-001").exists()
+        assert (output_dir / "myproject" / "session-002").exists()
+
+    def test_master_index_lists_projects(self, mock_projects_dir, output_dir):
+        """Test that master index lists all projects."""
+        generate_batch_markdown(mock_projects_dir, output_dir)
+        index_content = (output_dir / "index.md").read_text()
+        assert "[myproject]" in index_content
+        assert "[otherproject]" in index_content
+
+    def test_project_index_lists_sessions(self, mock_projects_dir, output_dir):
+        """Test that project index lists sessions."""
+        generate_batch_markdown(mock_projects_dir, output_dir)
+        proj_index = (output_dir / "myproject" / "index.md").read_text()
+        assert "session-001" in proj_index
+        assert "session-002" in proj_index
+
+    def test_links_between_levels(self, mock_projects_dir, output_dir):
+        """Test that links between levels are correct."""
+        generate_batch_markdown(mock_projects_dir, output_dir)
+
+        # Master index links to projects
+        master = (output_dir / "index.md").read_text()
+        assert "(./myproject/index.md)" in master
+
+        # Project index links back to master
+        proj = (output_dir / "myproject" / "index.md").read_text()
+        assert "(../index.md)" in proj
+
+        # Session index links back to project
+        session = (output_dir / "myproject" / "session-001" / "index.md").read_text()
+        assert "(../index.md)" in session
+
+    def test_returns_statistics(self, mock_projects_dir, output_dir):
+        """Test that function returns statistics."""
+        stats = generate_batch_markdown(mock_projects_dir, output_dir)
+        assert stats["total_projects"] == 2
+        assert stats["total_sessions"] == 3
+        assert stats["output_dir"] == output_dir
+
+    def test_handles_empty_source(self, tmp_path, output_dir):
+        """Test handling of empty source directory."""
+        empty_dir = tmp_path / "empty"
+        empty_dir.mkdir()
+        stats = generate_batch_markdown(empty_dir, output_dir)
+        assert stats["total_projects"] == 0
+        assert stats["total_sessions"] == 0
